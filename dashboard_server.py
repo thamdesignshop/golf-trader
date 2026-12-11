@@ -130,8 +130,53 @@ def fetch_ohlcv(symbol: str, tf: str):
 
 
 PORTFOLIO_PATH = os.path.join(HERE, "portfolio.json")
+WATCHLIST_PATH = os.path.join(HERE, "watchlist.json")
+STRAT_CFG_PATH = os.path.join(HERE, "strategies_config.json")
 _QUOTE_CACHE = {}
 _PORT_LOCK = threading.Lock()
+
+
+def save_watchlist(items):
+    if not isinstance(items, list):
+        raise ValueError("watchlist must be a JSON array")
+    clean = []
+    seen = set()
+    for w in items:
+        if not isinstance(w, dict):
+            continue
+        sym = str(w.get("symbol") or "").strip().upper()
+        if not SYM_RE.match(sym) or sym in seen:
+            continue
+        seen.add(sym)
+        mk = str(w.get("market") or "").strip().upper()
+        if mk not in ("TH", "US", "CRYPTO", "COMMODITY"):
+            mk = "TH" if sym.endswith(".BK") else "CRYPTO" if sym.endswith(("-USD", "-USDT", "-THB", "-EUR")) else "COMMODITY" if sym.endswith("=F") else "US"
+        clean.append({
+            "symbol": sym,
+            "name": str(w.get("name") or sym).strip()[:60],
+            "market": mk,
+        })
+    with _PORT_LOCK:
+        tmp = WATCHLIST_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(clean, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, WATCHLIST_PATH)
+    return clean
+
+
+def save_strat_config(data):
+    if not isinstance(data, dict) or not isinstance(data.get("enabled"), dict):
+        raise ValueError("expected {enabled: {...}}")
+    clean = {
+        "enabled": {str(k): bool(v) for k, v in data["enabled"].items()},
+        "updated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    with _PORT_LOCK:
+        tmp = STRAT_CFG_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(clean, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, STRAT_CFG_PATH)
+    return clean
 
 
 def default_portfolio():
@@ -338,9 +383,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlsplit(self.path)
-        if parsed.path == "/api/portfolio":
+        if parsed.path in ("/api/portfolio", "/api/watchlist", "/api/strategies-config"):
             if PUBLIC_ONLY:
-                self.send_json(404, {"error": "portfolio is disabled in public mode"})
+                self.send_json(404, {"error": "write APIs are disabled in public mode"})
                 return
             try:
                 length = int(self.headers.get("Content-Length") or "0")
@@ -349,7 +394,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     return
                 body = self.rfile.read(length)
                 data = json.loads(body.decode("utf-8"))
-                saved = save_portfolio(data)
+                if parsed.path == "/api/portfolio":
+                    saved = save_portfolio(data)
+                elif parsed.path == "/api/watchlist":
+                    saved = save_watchlist(data)
+                else:
+                    saved = save_strat_config(data)
                 self.send_json(200, saved)
             except Exception as e:
                 self.send_json(400, {"error": str(e)})

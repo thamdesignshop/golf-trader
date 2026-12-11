@@ -179,6 +179,8 @@ const guess=s=>/\.BK$/i.test(s)?'TH':/-(USD|USDT|THB|EUR)$/i.test(s)?'CRYPTO':/=
 const MK={TH:'หุ้นไทย',US:'หุ้นอเมริกา',CRYPTO:'คริปโต',COMMODITY:'ทอง เงิน น้ำมัน'};
 const ICON={dash:'<path d="M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z"/>',port:'<path d="M20 7h-4V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zM10 5h4v2h-4V5zm10 14H4v-5h5v1.5h6V14h5v5zm0-7H4V9h16v3z"/>',watch:'<path d="M12 17.3 18.2 21l-1.6-7L22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2 7.4 14l-1.6 7z"/>',strat:'<path d="M3 17l6-6 4 4 8-8v3h2V3h-7v2h3l-6 6-4-4-7.4 7.4z"/>',scan:'<path d="M10 2a8 8 0 0 1 6.3 12.9l5.4 5.4-1.4 1.4-5.4-5.4A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/>',about:'<path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"/>'};
 const IS_LOCAL=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)&&!new URLSearchParams(location.search).has('public');
+const CAN_EDIT_LOCAL=()=>IS_LOCAL&&API_OK!==false;
+const GH_EDIT_WL=(()=>{const m=location.hostname.match(/^([^.]+)\.github\.io$/i),seg=location.pathname.split('/').filter(Boolean)[0];return m&&seg?`https://github.com/${m[1]}/${seg}/edit/main/watchlist.json`:''})();
 const PAGES=IS_LOCAL?[['dash','ภาพรวม'],['port','Portfolio'],['watch','Watchlist'],['strat','กลยุทธ์'],['scan','สแกนตลาด'],['about','วิธีทำงาน']]:[['dash','ภาพรวม'],['watch','Watchlist'],['strat','กลยุทธ์'],['scan','สแกนตลาด'],['about','วิธีทำงาน']];
 let CM='line';try{CM=localStorage.getItem('gt:chart')==='candle'?'candle':'line'}catch(e){}
 const TFS=[['15m','15m'],['1h','1H'],['4h','4H'],['1d','1D'],['1wk','1W'],['1mo','1M']];
@@ -334,14 +336,17 @@ function pageDash(){
 
 function pageWatch(){
   const segs=[['ALL','ทั้งหมด'],['TH','หุ้นไทย'],['US','หุ้นอเมริกา'],['CRYPTO','คริปโต'],['COMMODITY','ทอง เงิน น้ำมัน']];
-  const q=S.q.toUpperCase();
+  const q=S.q.toUpperCase(),canEdit=!!S.db||CAN_EDIT_LOCAL();
   const v=items().filter(x=>(S.wf==='ALL'||(x.w.market||guess(x.w.symbol))===S.wf)&&(!q||(x.w.symbol+' '+(x.w.name||'')).toUpperCase().includes(q)));
-  const rows=v.map(({w,r})=>{const del=`<button class="btn sm del" data-del="${esc(key(w.symbol))}" aria-label="ลบ ${esc(w.symbol)}">ลบ</button>`;const nm=`<td><span class="sym">${esc(w.symbol)}</span><span class="sub2">${esc(w.name||'')} · ${esc(MK[w.market||guess(w.symbol)])}</span></td>`;
+  const rows=v.map(({w,r})=>{const del=canEdit?`<button class="btn sm del" data-del="${esc(key(w.symbol))}" aria-label="ลบ ${esc(w.symbol)}">ลบ</button>`:'';const nm=`<td><span class="sym">${esc(w.symbol)}</span><span class="sub2">${esc(w.name||'')} · ${esc(MK[w.market||guess(w.symbol)])}</span></td>`;
     if(!r)return `<tr>${nm}<td colspan="7"><span class="badge warn">รอรอบรันถัดไป</span></td><td class="r">${del}</td></tr>`;
     return `<tr class="click" data-open="${esc(w.symbol)}">${nm}<td class="r num">${esc(fmt(r.close))}</td><td class="r num ${cls(r.change_pct)}">${pct(r.change_pct)}</td><td class="r num hide-m">${esc(fmt(r.ema12))}</td><td class="r num hide-m">${esc(fmt(r.ema26))}</td><td>${stateBadge(r)}</td><td>${lcHtml(r.last_cross)}</td><td class="wrap hide-m">${esc(r.trend)}</td><td class="r">${del}</td></tr>`}).join('');
-  return `${chartCard()}<div class="card" style="margin-bottom:12px"><h3>เพิ่มสินทรัพย์</h3>
+  const addCard=canEdit?`<div class="card" style="margin-bottom:12px"><h3>เพิ่มสินทรัพย์</h3>
     <form class="addf" id="addf"><input class="inp" id="fsym" required placeholder="สัญลักษณ์ เช่น AOT.BK, TSLA, BTC-USD, GC=F" aria-label="สัญลักษณ์" autocomplete="off"><input class="inp" id="fname" placeholder="ชื่อที่แสดง (ไม่บังคับ)" aria-label="ชื่อ"><select class="inp" id="fmkt" aria-label="ตลาด"><option value="">เดาจากสัญลักษณ์</option>${Object.entries(MK).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select><button class="btn pri" type="submit">เพิ่ม</button></form>
-    <p class="note" style="margin:8px 0 0">หุ้นไทยต่อท้าย .BK · หุ้นอเมริกาใช้ชื่อย่อ · คริปโตคู่กับ USD · ทอง GC=F เงิน SI=F น้ำมัน CL=F · ค่าเงิน EURUSD=X · ดัชนี ^SET.BK ^GSPC · ตัวใหม่จะมีข้อมูลหลังรอบรันถัดไป</p></div>
+    <p class="note" style="margin:8px 0 0">หุ้นไทยต่อท้าย .BK · หุ้นอเมริกาใช้ชื่อย่อ · คริปโตคู่กับ USD · ทอง GC=F เงิน SI=F น้ำมัน CL=F · บันทึกลง watchlist.json บนเครื่องทันที (หากต้องการให้คลาวด์สแกนด้วย ให้ push ขึ้น GitHub)</p></div>`:`<div class="card" style="margin-bottom:12px"><h3>แก้ไข Watchlist (โหมดเว็บสาธารณะ)</h3>
+    <p class="note" style="margin:0 0 10px">หน้าเว็บ GitHub Pages เป็นแบบอ่านอย่างเดียวเพื่อความปลอดภัย หากต้องการเพิ่มหรือลบสินทรัพย์ให้มีผลกับการสแกนอัตโนมัติ 5 รอบบนคลาวด์ ให้แก้ไขไฟล์ <code>watchlist.json</code> บน GitHub โดยตรงได้เลยครับ</p>
+    ${GH_EDIT_WL?`<a class="btn pri sm" href="${esc(GH_EDIT_WL)}" target="_blank" rel="noopener">แก้ไข watchlist.json บน GitHub →</a>`:''}</div>`;
+  return `${chartCard()}${addCard}
   <div class="card"><div class="filters"><div class="seg">${segs.map(([k,l])=>`<button data-wf="${k}" class="${S.wf===k?'on':''}">${l}</button>`).join('')}</div><span class="spacer"></span><input class="inp" id="wq" type="search" placeholder="ค้นหา" value="${esc(S.q)}" aria-label="ค้นหา"></div>
   <div class="scroll"><table class="tbl"><thead><tr><th>สินทรัพย์</th><th class="r">ราคาปิด</th><th class="r">เปลี่ยนแปลง</th><th class="r hide-m">EMA12</th><th class="r hide-m">EMA26</th><th>สถานะ</th><th>EMA ตัดล่าสุด</th><th class="hide-m">แนวโน้ม</th><th></th></tr></thead><tbody>${rows||`<tr><td colspan="9"><div class="empty">${S.loaded.w?(S.watch.length?'ไม่พบรายการที่ตรงกับตัวกรอง':'ยังไม่มีสินทรัพย์ เพิ่มด้านบนได้เลย'):'กำลังโหลด…'}</div></td></tr>`}</tbody></table></div></div>`;
 }
@@ -676,7 +681,7 @@ function openDrawer(sym){
     ${r._portOnly?'':`<div class="kv" style="margin-top:14px"><div>แท่งล่าสุด</div><div>${esc(thDate(r.date))}</div><div>EMA12</div><div class="num">${esc(fmt(r.ema12))}</div><div>EMA26</div><div class="num">${esc(fmt(r.ema26))}</div><div>ห่าง</div><div class="num ${cls(r.gap_pct)}">${pct(r.gap_pct)}</div><div>EMA ตัดล่าสุด</div><div>${lcHtml(r.last_cross)}</div><div>แนวโน้ม</div><div>${esc(r.trend)}</div>
     ${r.roe!=null?`<div>ROE</div><div class="num">${esc(r.roe)}%</div><div>P/E</div><div class="num">${r.pe==null?'—':esc(r.pe)}</div><div>หนี้ต่อทุน</div><div class="num">${r.de==null?'—':esc(r.de)}</div>`:''}</div>`}
     ${strat}
-    <div class="filters" style="margin-top:16px">${inList?`<button class="btn del" data-del="${esc(key(sym))}">ลบออกจาก Watchlist</button>`:`<button class="btn pri" data-add="${esc(sym)}" data-mk="${esc(r.market||guess(sym))}">+ เพิ่มเข้า Watchlist</button>`}</div>
+    <div class="filters" style="margin-top:16px">${(S.db||CAN_EDIT_LOCAL())?(inList?`<button class="btn del" data-del="${esc(key(sym))}">ลบออกจาก Watchlist</button>`:`<button class="btn pri" data-add="${esc(sym)}" data-mk="${esc(r.market||guess(sym))}">+ เพิ่มเข้า Watchlist</button>`):(GH_EDIT_WL?`<a class="btn sm" href="${esc(GH_EDIT_WL)}" target="_blank" rel="noopener">แก้ไข Watchlist บน GitHub →</a>`:'')}</div>
   </aside></div>`;
   const s=$('#layer svg.chs');if(s){chartRO.observe(s);drawChart(s)}
 }
@@ -1191,22 +1196,47 @@ document.addEventListener('pointermove',e=>{
 });
 
 // actions
+async function saveLocalWatch(next){
+  const r=await fetch('/api/watchlist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  S.watch=await r.json();render();
+}
 async function addSym(sym,mk,name){
-  if(!S.db){toast('ยังเชื่อมต่อที่เก็บข้อมูลไม่ได้ ลองรีเฟรชหน้า');return false}
   if(S.watch.some(w=>w.symbol===sym)){toast(sym+' อยู่ใน list แล้ว');return false}
-  try{await S.db.doc('watchlist/'+key(sym)).set({symbol:sym,name:(name||sym).slice(0,40),market:mk||guess(sym),added:new Date().toISOString()});toast('เพิ่ม '+sym+' แล้ว ข้อมูลจะขึ้นหลังรอบรันถัดไป');return true}catch(err){toast('เพิ่มไม่สำเร็จ: '+(err.message||err));return false}
+  const entry={symbol:sym,name:(name||sym).slice(0,40),market:mk||guess(sym)};
+  if(S.db){
+    try{await S.db.doc('watchlist/'+key(sym)).set({...entry,added:new Date().toISOString()});toast('เพิ่ม '+sym+' แล้ว ข้อมูลจะขึ้นหลังรอบรันถัดไป');return true}catch(err){toast('เพิ่มไม่สำเร็จ: '+(err.message||err));return false}
+  }
+  if(CAN_EDIT_LOCAL()){
+    try{await saveLocalWatch([...S.watch,entry]);toast('เพิ่ม '+sym+' ลง watchlist.json แล้ว');return true}catch(err){toast('บันทึกไม่สำเร็จ (ต้องรันผ่าน dashboard_server.py)');return false}
+  }
+  toast('เว็บสาธารณะเป็นโหมดอ่านอย่างเดียว — แก้ไขได้ที่ watchlist.json บน GitHub');return false;
 }
 async function delSym(k){
-  const w=S.watch.find(x=>key(x.symbol)===k);if(!w||!S.db)return;
-  try{await S.db.doc('watchlist/'+k).delete();toast('ลบ '+w.symbol+' แล้ว');if(S.sel===w.symbol)closeDrawer()}catch(err){toast('ลบไม่สำเร็จ: '+(err.message||err))}
+  const w=S.watch.find(x=>key(x.symbol)===k);if(!w)return;
+  if(S.db){
+    try{await S.db.doc('watchlist/'+k).delete();toast('ลบ '+w.symbol+' แล้ว');if(S.sel===w.symbol)closeDrawer()}catch(err){toast('ลบไม่สำเร็จ: '+(err.message||err))}
+    return;
+  }
+  if(CAN_EDIT_LOCAL()){
+    try{await saveLocalWatch(S.watch.filter(x=>key(x.symbol)!==k));toast('ลบ '+w.symbol+' ออกจาก watchlist.json แล้ว');if(S.sel===w.symbol)closeDrawer()}catch(err){toast('ลบไม่สำเร็จ (ต้องรันผ่าน dashboard_server.py)')}
+    return;
+  }
+  toast('เว็บสาธารณะเป็นโหมดอ่านอย่างเดียว — แก้ไขได้ที่ watchlist.json บน GitHub');
 }
 let saving=false;
 async function toggleStrat(id,on){
-  if(!S.db){toast('ยังเชื่อมต่อที่เก็บข้อมูลไม่ได้');render();return}
   if(saving)return;saving=true;
   const en={...S.en,[id]:on};
-  try{await S.db.doc('config/strategies').set({enabled:en,updated:new Date().toISOString()});S.en=en;toast((on?'เปิด':'ปิด')+'แจ้งเตือนกลยุทธ์แล้ว มีผลรอบถัดไป')}catch(err){toast('บันทึกไม่สำเร็จ: '+(err.message||err))}
-  saving=false;render();
+  if(S.db){
+    try{await S.db.doc('config/strategies').set({enabled:en,updated:new Date().toISOString()});S.en=en;toast((on?'เปิด':'ปิด')+'แจ้งเตือนกลยุทธ์แล้ว มีผลรอบถัดไป')}catch(err){toast('บันทึกไม่สำเร็จ: '+(err.message||err))}
+    saving=false;render();return;
+  }
+  if(CAN_EDIT_LOCAL()){
+    try{const r=await fetch('/api/strategies-config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:en})});if(!r.ok)throw new Error('HTTP '+r.status);S.en=en;toast((on?'เปิด':'ปิด')+'แจ้งเตือนกลยุทธ์ลง strategies_config.json แล้ว')}catch(err){toast('บันทึกไม่สำเร็จ: '+(err.message||err))}
+    saving=false;render();return;
+  }
+  saving=false;toast('เว็บสาธารณะเป็นโหมดอ่านอย่างเดียว — ตั้งค่าได้ที่ strategies_config.json บน GitHub');render();
 }
 document.addEventListener('click',e=>{
   const t=e.target;
