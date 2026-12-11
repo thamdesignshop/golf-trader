@@ -1,0 +1,91 @@
+name: Golf Trader Scheduled Scans (5 Sessions BKK)
+
+on:
+  schedule:
+    # Times are in UTC (Thailand = UTC+7)
+    - cron: '5 0 * * *'      # 07:05 BKK (daily)   -> Gold & Crypto (closed daily UTC bar)
+    - cron: '30 4 * * 1-5'   # 11:30 BKK (Mon-Fri) -> Thai stocks (intraday 1H + live daily)
+    - cron: '30 8 * * 1-5'   # 15:30 BKK (Mon-Fri) -> Thai stocks (pre-close 1H + live daily)
+    - cron: '0 13 * * *'     # 20:00 BKK (daily)   -> Gold & Crypto (intraday 4H + live daily)
+    - cron: '10 13 * * 1-5'  # 20:10 BKK (Mon-Fri) -> US stocks (daily + US scan)
+  workflow_dispatch:
+    inputs:
+      session:
+        description: 'Session to run manually'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - crypto-morning
+          - th-morning
+          - th-afternoon
+          - crypto-evening
+          - us-premarket
+          - all
+      send_telegram:
+        description: 'Send Telegram alert?'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: golf-trader-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Resolve session from schedule
+        id: pick
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            SESSION="${{ inputs.session }}"
+          else
+            case "${{ github.event.schedule }}" in
+              '5 0 * * *')     SESSION="crypto-morning" ;;
+              '30 4 * * 1-5')  SESSION="th-morning" ;;
+              '30 8 * * 1-5')  SESSION="th-afternoon" ;;
+              '0 13 * * *')    SESSION="crypto-evening" ;;
+              '10 13 * * 1-5') SESSION="us-premarket" ;;
+              *)               SESSION="all" ;;
+            esac
+          fi
+          echo "session=$SESSION" >> "$GITHUB_OUTPUT"
+
+      - name: Run Golf Trader session (${{ steps.pick.outputs.session }})
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+          NO_TELEGRAM: ${{ github.event_name == 'workflow_dispatch' && !inputs.send_telegram && '1' || '' }}
+        run: |
+          chmod +x run_session.sh
+          ./run_session.sh "${{ steps.pick.outputs.session }}"
+
+      - name: Commit updated dashboard JSONs (for GitHub Pages / Render)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dashboard/results.json dashboard/strategies.json dashboard/scan.json fundamentals.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(scan): update ${{ steps.pick.outputs.session }} data"
+            git push
+          else
+            echo "No data changes to commit"
+          fi

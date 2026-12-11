@@ -1,0 +1,16 @@
+# Secrets & personal portfolio
+.env
+.env.*
+!.env.example
+portfolio.json
+portfolio.json.tmp
+
+# Python virtualenv & cache
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Logs & local-only PC scripts
+*.log
+run_daily_scheduled.ps1

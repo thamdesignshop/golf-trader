@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: golf-trader-dashboard
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python dashboard_server.py --public-only
+    envVars:
+      - key: PUBLIC_ONLY
+        value: "1"
+      - key: PYTHONUTF8
+        value: "1"

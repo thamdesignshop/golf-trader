@@ -1,0 +1,72 @@
+[
+ {
+  "symbol": "PTT.BK",
+  "name": "PTT",
+  "market": "TH"
+ },
+ {
+  "symbol": "ADVANC.BK",
+  "name": "ADVANC",
+  "market": "TH"
+ },
+ {
+  "symbol": "CPALL.BK",
+  "name": "CP ALL",
+  "market": "TH"
+ },
+ {
+  "symbol": "KBANK.BK",
+  "name": "KBANK",
+  "market": "TH"
+ },
+ {
+  "symbol": "AAPL",
+  "name": "Apple",
+  "market": "US"
+ },
+ {
+  "symbol": "NVDA",
+  "name": "Nvidia",
+  "market": "US"
+ },
+ {
+  "symbol": "MSFT",
+  "name": "Microsoft",
+  "market": "US"
+ },
+ {
+  "symbol": "SPY",
+  "name": "S&P 500 ETF",
+  "market": "US"
+ },
+ {
+  "symbol": "BTC-USD",
+  "name": "Bitcoin",
+  "market": "CRYPTO"
+ },
+ {
+  "symbol": "ETH-USD",
+  "name": "Ethereum",
+  "market": "CRYPTO"
+ },
+ {
+  "symbol": "SOL-USD",
+  "name": "Solana",
+  "market": "CRYPTO"
+ },
+ {
+  "symbol": "GC=F",
+  "name": "ทองคำ (Gold futures)",
+  "market": "COMMODITY"
+ },
+ {
+  "symbol": "SI=F",
+  "name": "เงิน (Silver futures)",
+  "market": "COMMODITY"
+ },
+ {
+  "symbol": "CL=F",
+  "name": "น้ำมันดิบ WTI",
+  "market": "COMMODITY"
+ }
+]
