@@ -35,8 +35,24 @@ try:
 except Exception:
     pass
 
-import pandas as pd
-import yfinance as yf
+_PD = None
+_YF = None
+_IMPORT_LOCK = threading.Lock()
+
+
+def _get_data_libs():
+    global _PD, _YF
+    if _PD is not None and _YF is not None:
+        return _PD, _YF
+    with _IMPORT_LOCK:
+        if _PD is None or _YF is None:
+            import pandas as pd_mod
+            import yfinance as yf_mod
+
+            _PD = pd_mod
+            _YF = yf_mod
+    return _PD, _YF
+
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYM_RE = re.compile(r"^[A-Z0-9^][A-Z0-9.\-=^]{0,19}$")
@@ -64,6 +80,7 @@ def fetch_ohlcv(symbol: str, tf: str):
         if hit and now - hit[0] < cfg["ttl"]:
             return hit[1]
 
+    pd, yf = _get_data_libs()
     df = yf.download(
         symbol,
         period=cfg["period"],
@@ -132,8 +149,47 @@ def fetch_ohlcv(symbol: str, tf: str):
 PORTFOLIO_PATH = os.path.join(HERE, "portfolio.json")
 WATCHLIST_PATH = os.path.join(HERE, "watchlist.json")
 STRAT_CFG_PATH = os.path.join(HERE, "strategies_config.json")
+RESULTS_PATH = os.path.join(HERE, "dashboard", "results.json")
 _QUOTE_CACHE = {}
 _PORT_LOCK = threading.Lock()
+
+
+def hydrate_symbol(sym: str, name: str = "", market: str = ""):
+    sym = str(sym or "").strip().upper()
+    if not SYM_RE.match(sym):
+        raise ValueError("invalid symbol")
+    _get_data_libs()
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import ema_check
+
+    mk = str(market or "").strip().upper()
+    if mk not in ("TH", "US", "CRYPTO", "COMMODITY"):
+        mk = ema_check.guess_market(sym)
+    closes = ema_check.fetch_closes([sym])
+    if sym not in closes:
+        raise ValueError(f"ไม่พบข้อมูลราคาของ {sym} บน Yahoo Finance")
+    item = ema_check.analyze(sym, closes[sym], mk, name or sym, ema_check.OHLC.get(sym))
+    with _PORT_LOCK:
+        prev = {"run_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "items": [], "errors": []}
+        if os.path.exists(RESULTS_PATH):
+            try:
+                with open(RESULTS_PATH, encoding="utf-8") as f:
+                    prev = json.load(f)
+            except Exception:
+                pass
+        by_sym = {it["symbol"]: it for it in prev.get("items", []) if isinstance(it, dict) and "symbol" in it}
+        order = [it["symbol"] for it in prev.get("items", []) if isinstance(it, dict) and "symbol" in it]
+        by_sym[sym] = item
+        if sym not in order:
+            order.append(sym)
+        prev["items"] = [by_sym[s] for s in order if s in by_sym]
+        prev["run_at"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        tmp = RESULTS_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(prev, f, ensure_ascii=False)
+        os.replace(tmp, RESULTS_PATH)
+    return {"ok": True, "item": item, "run_at": prev["run_at"]}
 
 
 def save_watchlist(items):
@@ -287,6 +343,7 @@ def fetch_quotes(symbols):
                 need.append(s)
 
     if need:
+        pd, yf = _get_data_libs()
         df = yf.download(
             need,
             period="7d",
@@ -383,7 +440,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         parsed = urllib.parse.urlsplit(self.path)
-        if parsed.path in ("/api/portfolio", "/api/watchlist", "/api/strategies-config"):
+        if parsed.path in ("/api/portfolio", "/api/watchlist", "/api/watchlist/hydrate", "/api/strategies-config"):
             if PUBLIC_ONLY:
                 self.send_json(404, {"error": "write APIs are disabled in public mode"})
                 return
@@ -398,6 +455,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     saved = save_portfolio(data)
                 elif parsed.path == "/api/watchlist":
                     saved = save_watchlist(data)
+                elif parsed.path == "/api/watchlist/hydrate":
+                    saved = hydrate_symbol(data.get("symbol"), data.get("name", ""), data.get("market", ""))
                 else:
                     saved = save_strat_config(data)
                 self.send_json(200, saved)
@@ -425,6 +484,7 @@ def main():
     srv = ThreadingHTTPServer((a.host, a.port), handler)
     mode = "PUBLIC (no portfolio)" if PUBLIC_ONLY else "LOCAL (full)"
     print(f"Golf Trader server [{mode}] listening on http://{a.host}:{a.port}/dashboard/", flush=True)
+    threading.Thread(target=_get_data_libs, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
