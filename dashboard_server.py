@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import urllib.request
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -384,6 +385,53 @@ def fetch_quotes(symbols):
     }
 
 
+_SEARCH_CACHE = {}
+
+
+def search_yahoo(query: str):
+    q = (query or "").strip()
+    if len(q) < 1 or len(q) > 40:
+        return {"results": []}
+    key = q.lower()
+    now = time.time()
+    with _LOCK:
+        hit = _SEARCH_CACHE.get(key)
+        if hit and now - hit[0] < 300:
+            return hit[1]
+    url = (
+        "https://query1.finance.yahoo.com/v1/finance/search?"
+        + urllib.parse.urlencode({"q": q, "quotesCount": 10, "newsCount": 0, "listsCount": 0})
+    )
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        raw = json.load(r)
+    out = []
+    seen = set()
+    for it in raw.get("quotes") or []:
+        sym = str(it.get("symbol") or "").strip().upper()
+        if not sym or sym in seen or not SYM_RE.match(sym):
+            continue
+        qtype = str(it.get("quoteType") or "").upper()
+        if qtype in ("OPTION", "MUTUALFUND"):
+            continue
+        seen.add(sym)
+        name = str(it.get("shortname") or it.get("longname") or sym).strip()
+        exch = str(it.get("exchDisp") or it.get("exchange") or "").strip()
+        if sym.endswith(".BK"):
+            mk = "TH"
+        elif qtype == "CRYPTOCURRENCY" or sym.endswith(("-USD", "-USDT", "-THB", "-EUR")):
+            mk = "CRYPTO"
+        elif qtype == "FUTURE" or sym.endswith("=F"):
+            mk = "COMMODITY"
+        else:
+            mk = "US"
+        out.append({"symbol": sym, "name": name[:60], "exchange": exch[:24], "type": qtype, "market": mk})
+    payload = {"results": out[:10]}
+    with _LOCK:
+        _SEARCH_CACHE[key] = (now, payload)
+    return payload
+
+
 PUBLIC_ONLY = os.environ.get("PUBLIC_ONLY", "").strip().lower() in ("1", "true", "yes")
 
 
@@ -399,8 +447,21 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urllib.parse.urlsplit(self.path)
-        if parsed.path == "/api/health":
-            self.send_json(200, {"ok": True, "timeframes": list(TF_CFG.keys())})
+        if parsed.path in ("/", ""):
+            self.send_response(302)
+            self.send_header("Location", "/dashboard/")
+            self.end_headers()
+            return
+        if parsed.path in ("/api/health", "/healthz"):
+            self.send_json(200, {"ok": True, "timeframes": list(TF_CFG.keys()), "public_only": PUBLIC_ONLY, "search": True})
+            return
+        if parsed.path == "/api/search":
+            qs = urllib.parse.parse_qs(parsed.query)
+            q = (qs.get("q") or [""])[0]
+            try:
+                self.send_json(200, search_yahoo(q))
+            except Exception as e:
+                self.send_json(502, {"error": str(e), "results": []})
             return
         if parsed.path == "/api/ohlcv":
             qs = urllib.parse.parse_qs(parsed.query)

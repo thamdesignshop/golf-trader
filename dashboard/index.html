@@ -141,6 +141,13 @@ a{color:var(--accent)}
 .pformgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .pformgrid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink2)}
 .pformgrid .full{grid-column:1/-1}
+.sres{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;overflow:hidden;max-height:220px;overflow-y:auto;background:var(--bg)}
+.srow{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);font-size:12.5px}
+.srow:last-child{border-bottom:0}
+.srow:hover{background:var(--hover)}
+.srow .st{flex:1;min-width:0}
+.srow .st b{font-weight:600}
+.srow .st span{display:block;font-size:11px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;background:var(--ink);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:13px;max-width:calc(100vw - 32px)}
 .steps{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:13.5px}
 .strat{display:flex;flex-direction:column;gap:8px}
@@ -1177,14 +1184,15 @@ function renderWatchModal(){
   const groups=POP_SYMS.map(([title,arr])=>`<div><div class="msec">${esc(title)}</div><div class="chips">${arr.map(([s,n])=>{const has=inSet.has(s);return `<button type="button" class="btn sm ${has?'':'pri'}" data-wl-quick="${esc(s)}" data-name="${esc(n)}" ${has?'disabled style="opacity:.6"':''}>${has?'✓ ':'+ '}${esc(s)}${n&&n!==s?' · '+esc(n):''}</button>`}).join('')}</div></div>`).join('');
   const syncCtl=!IS_LOCAL&&!S.db?(hasGhSync()?`<span class="badge ok">ซิงก์ GitHub อัตโนมัติ</span><button type="button" class="btn sm" data-gh-modal="1">ตั้งค่า Token</button>`:`<button type="button" class="btn sm" data-gh-modal="1">🔗 เชื่อมซิงก์คลาวด์ (1 ครั้ง)</button>`):`<span class="note">บันทึกลง watchlist.json และดึงกราฟให้ทันที</span>`;
   $('#indLayer').innerHTML=`<div class="movl" id="wlOvl"><div class="modal" role="dialog" aria-label="เพิ่มหุ้นเข้า Watchlist">
-    <div class="mhd"><h3>เพิ่มหุ้นที่สนใจเข้า Watchlist</h3><button type="button" class="btn sm" id="wlClose">ปิด</button></div>
+    <div class="mhd"><h3>ค้นหาและเพิ่มหุ้นทั่วโลกเข้า Watchlist</h3><button type="button" class="btn sm" id="wlClose">ปิด</button></div>
     <div class="mbd">
       <form id="wlModalForm" style="display:flex;flex-direction:column;gap:10px">
         <div class="pformgrid">
-          <label><span>สัญลักษณ์ (Symbol)</span><input class="inp" id="wlmSym" list="wlmHints" required placeholder="เช่น AOT.BK, TSLA, BTC-USD" autocomplete="off" autofocus></label>
-          <label><span>ชื่อที่แสดง (ไม่บังคับ)</span><input class="inp" id="wlmName" placeholder="เช่น AOT, Tesla"></label>
+          <label><span>พิมพ์ชื่อย่อหรือชื่อบริษัท (ค้นหาจาก Yahoo Finance ทั่วโลก)</span><input class="inp" id="wlmSym" list="wlmHints" required placeholder="เช่น SPCX, AOT.BK, TSLA, BTC-USD" autocomplete="off" autofocus></label>
+          <label><span>ชื่อที่แสดง (ไม่บังคับ)</span><input class="inp" id="wlmName" placeholder="เช่น SpaceX, AOT, Tesla"></label>
           <label class="full"><span>ตลาด</span><select class="inp" id="wlmMkt"><option value="">เดาจากสัญลักษณ์อัตโนมัติ</option>${Object.entries(MK).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></label>
         </div>
+        <div id="wlmSearchRes"></div>
         <datalist id="wlmHints">${hintSyms.map(([s,n])=>`<option value="${esc(s)}">${esc(n)}</option>`).join('')}</datalist>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><button type="submit" class="btn pri">+ เพิ่มเข้า Watchlist</button>${syncCtl}</div>
       </form>
@@ -1192,6 +1200,27 @@ function renderWatchModal(){
     </div>
     <div class="mft"><span class="note">หุ้นไทยต่อท้าย .BK · หุ้นอเมริกาใช้ชื่อย่อ · คริปโตต่อท้าย -USD · ทอง GC=F</span><span class="spacer"></span><button type="button" class="btn sm" id="wlDone">ปิด</button></div>
   </div></div>`;
+}
+let srchTimer=null,srchSeq=0;
+function runGlobalSearch(q){
+  const box=$('#wlmSearchRes');if(!box)return;
+  q=(q||'').trim();
+  clearTimeout(srchTimer);
+  if(q.length<2||API_OK===false){box.innerHTML='';return}
+  const seq=++srchSeq;
+  box.innerHTML='<div class="note" style="padding:4px 2px">กำลังค้นหาจาก Yahoo Finance…</div>';
+  srchTimer=setTimeout(async()=>{
+    try{
+      const r=await fetch('/api/search?q='+encodeURIComponent(q),{cache:'no-store'});
+      if(seq!==srchSeq)return;
+      if(r.status===404){box.innerHTML='';return}
+      const j=await r.json().catch(()=>null);
+      const list=(j&&j.results)||[];
+      if(!list.length){box.innerHTML='<div class="note" style="padding:4px 2px">ไม่พบรายชื่อที่ตรงกับ "'+esc(q)+'" บน Yahoo Finance</div>';return}
+      const inSet=new Set(S.watch.map(w=>w.symbol));
+      box.innerHTML=`<div class="sres">${list.map(it=>{const has=inSet.has(it.symbol);return `<div class="srow"><div class="st"><b>${esc(it.symbol)}</b> <span style="display:inline;color:var(--ink3)">${esc(it.exchange||'')}</span><span>${esc(it.name||'')} · ${esc(MK[it.market]||it.market||'')}</span></div><button type="button" class="btn sm" data-wl-view="${esc(it.symbol)}">ดูกราฟ</button>${has?'<span class="badge acc">อยู่ใน list</span>':`<button type="button" class="btn pri sm" data-wl-quick="${esc(it.symbol)}" data-name="${esc(it.name||it.symbol)}" data-mk="${esc(it.market||'')}">+ เพิ่ม</button>`}</div>`}).join('')}</div>`;
+    }catch(e){if(seq===srchSeq)box.innerHTML=''}
+  },260);
 }
 function openGhModal(){GH_MODAL=true;WL_MODAL=false;IND_MODAL=false;S.pModal=null;renderGhModal()}
 function closeGhModal(){GH_MODAL=false;$('#indLayer').innerHTML=''}
@@ -1407,7 +1436,7 @@ async function addSym(sym,mk,name,openChart=true){
   }else{
     toast('เพิ่ม '+sym+' เข้า Watchlist บนหน้านี้แล้ว');
   }
-  if(openChart&&(S.res[key(sym)]||findItem(sym)))goChart(sym);
+  if(openChart&&(API_OK!==false||S.res[key(sym)]||findItem(sym)))goChart(sym);
   return true;
 }
 async function delSym(k){
@@ -1466,7 +1495,8 @@ document.addEventListener('click',e=>{
   const wlm=t.closest('[data-wl-modal]');if(wlm){e.stopPropagation();openWatchModal();return}
   const ghm=t.closest('[data-gh-modal]');if(ghm){e.stopPropagation();openGhModal();return}
   const ghs=t.closest('[data-gh-scan]');if(ghs){e.stopPropagation();ghTriggerScan('all');return}
-  const wlq=t.closest('[data-wl-quick]');if(wlq){e.stopPropagation();addSym(wlq.dataset.wlQuick,'',wlq.dataset.name||wlq.dataset.wlQuick,true).then(ok=>{if(ok)closeWatchModal()});return}
+  const wlq=t.closest('[data-wl-quick]');if(wlq){e.stopPropagation();addSym(wlq.dataset.wlQuick,wlq.dataset.mk||'',wlq.dataset.name||wlq.dataset.wlQuick,true).then(ok=>{if(ok)closeWatchModal()});return}
+  const wlv=t.closest('[data-wl-view]');if(wlv){e.stopPropagation();closeWatchModal();goChart(wlv.dataset.wlView);return}
   const gob=t.closest('[data-goback]');if(gob){const p=S.prevPage||'dash';S.prevPage=null;location.hash='#'+p;return}
   const det=t.closest('[data-detail]');if(det){e.stopPropagation();openDrawer(det.dataset.detail);return}
   const pccy=t.closest('[data-pccy]');if(pccy){S.port.display_ccy=pccy.dataset.pccy;persistPortfolio();render();return}
@@ -1532,6 +1562,7 @@ document.addEventListener('input',e=>{
   if(t.id==='wq'){S.q=t.value;render();return}
   if(t.id==='sq'){S.sq=t.value;render();return}
   if(t.id==='pq'){S.pq=t.value;render();return}
+  if(t.id==='wlmSym'){runGlobalSearch(t.value);return}
   if(t.dataset&&t.dataset.indC){
     const obj=INDS.find(x=>x.id===t.dataset.indC);
     if(obj){obj.color=t.value;saveInds();refreshAllCharts()}

@@ -3,9 +3,12 @@ services:
     name: golf-trader-dashboard
     runtime: python
     plan: free
+    healthCheckPath: /healthz
     buildCommand: pip install -r requirements.txt
     startCommand: python dashboard_server.py --public-only
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
       - key: PUBLIC_ONLY
         value: "1"
       - key: PYTHONUTF8
